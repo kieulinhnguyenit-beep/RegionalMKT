@@ -148,9 +148,40 @@ if (!GIA && hangDoi.length && ok === 0) { console.error('Khong doc duoc tai khoa
 if (ok < hangDoi.length * 0.5) console.log('::warning::Chi doc duoc ' + ok + '/' + hangDoi.length + ' tai khoan');
 const moc = ngayVN(Date.now() - (CH.giuSoNgay || 62) * 86400e3);
 const conLai = [...video.values()].filter(v => v.d >= moc && taiKhoan[v.h]).sort((a, b) => (a.d < b.d ? 1 : -1));
+// ---- 4. Quet trang hashtag: video cua NICK NGOAI danh sach PG (thu nghiem, TikTok hay chan trang hashtag) ----
+let NGOAI = CU.hashtagNgoai || { capNhat: '', loi: '', video: [] };
+if (CH.quetHashtagNgoai === true && tagHomNay.length) {   // mac dinh TAT; muon bat: them "quetHashtagNgoai": true vao cau-hinh.json
+  const vids = new Map((NGOAI.video || []).map(v => [v.id, v]));
+  const loiTag = [];
+  let docTag = 0;
+  for (const goc of tagHomNay) {
+    const tag = boDau(goc).replace(/[^a-z0-9]/g, '');
+    try {
+      let ds;
+      if (GIA) ds = Array.from({ length: 12 }, (_, i) => ({ id: String(9e17 + i * 1013 + tag.length), url: 'https://www.tiktok.com/@nick_ngoai_' + (i % 5) + '/video/' + (9e17 + i), timestamp: Math.floor(Date.now() / 1000) - i * 86400 * 2, view_count: 300 + i * 517 % 4000, like_count: 20 + i * 7, comment_count: i % 4 }));
+      else {
+        const { stdout } = await chay('yt-dlp', ['--no-warnings', '-J', '--flat-playlist', '--playlist-end', String(CH.soVideoHashtag || 100), 'https://www.tiktok.com/tag/' + tag], { maxBuffer: 64e6, timeout: 180000 });
+        ds = JSON.parse(stdout).entries || [];
+      }
+      docTag++;
+      for (const e of ds) {
+        const u = String(e.uploader || e.uploader_id || e.channel || ((e.url || '').match(/@([\w.]+)/) || [])[1] || '').replace(/^@/, '').toLowerCase();
+        if (!e.id || !u || taiKhoan[u]) continue;   // bo qua kenh PG da dang ky
+        const d = e.timestamp ? ngayVN(e.timestamp * 1000) : homNayVN;
+        vids.set(String(e.id), { id: String(e.id), h: u, d, n: +e.view_count || 0, l: +e.like_count || 0, c: +e.comment_count || 0, tag: goc });
+      }
+    } catch (e) { loiTag.push('#' + goc + ': ' + loiNgan(e)); }
+  }
+  NGOAI = { capNhat: new Date().toISOString(), docDuoc: docTag, tongTag: tagHomNay.length, loi: loiTag.join(' | '),
+    video: [...vids.values()].filter(v => v.d >= moc && !taiKhoan[v.h]).sort((a, b) => b.n - a.n).slice(0, 600) };
+  console.log('Hashtag nick ngoai:', docTag + '/' + tagHomNay.length, 'hashtag doc duoc ·', NGOAI.video.length, 'video', loiTag.length ? '· loi: ' + NGOAI.loi : '');
+}
+// nhat ky cac lan chay (30 lan gan nhat)
+const lanChay = (CU.lanChay || []).concat([{ luc: new Date().toISOString(), doc: ok, tong: hangDoi.length, video: conLai.length, loi: hangDoi.length - ok, gia: GIA ? 1 : 0 }]).slice(-30);
+
 const mocLS = ngayVN(Date.now() - 400 * 86400e3);
 Object.keys(lichSu).forEach(k => { if (k < mocLS) delete lichSu[k]; });
-const kq = { mau: 'kenh-pg@2', khuVuc: CH.khuVuc, hashtag: (tagHomNay.length ? tagHomNay : LICH.map(x => x.goc)).join(' #'), lichHashtag: LICH.map(({ goc, tu, den }) => ({ hashtag: goc, tu, den })), capNhat: new Date().toISOString(), docDuoc: ok, luotNay: hangDoi.length, taiKhoan, video: conLai, lichSu, secUid: SEC };
+const kq = { mau: 'kenh-pg@2', khuVuc: CH.khuVuc, hashtag: (tagHomNay.length ? tagHomNay : LICH.map(x => x.goc)).join(' #'), lichHashtag: LICH.map(({ goc, tu, den }) => ({ hashtag: goc, tu, den })), capNhat: new Date().toISOString(), docDuoc: ok, luotNay: hangDoi.length, taiKhoan, video: conLai, lichSu, hashtagNgoai: NGOAI, lanChay, secUid: SEC };
 fs.mkdirSync('data', { recursive: true });
 fs.writeFileSync(OUT, JSON.stringify(kq));
 console.log('Xong: doc duoc', ok + '/' + hangDoi.length, 'tai khoan ·', conLai.length, 'video trong', CH.giuSoNgay || 62, 'ngay');
